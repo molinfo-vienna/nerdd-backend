@@ -56,6 +56,9 @@ class JobInternal(Job):
     num_checkpoints_total: Optional[int] = None
     output_formats: List[str] = []
     checkpoints_processed: List[int] = []
+    # for atommic job access (locking):
+    lease_token: Optional[str] = None
+    lease_until: Optional[datetime] = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
