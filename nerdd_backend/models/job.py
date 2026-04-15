@@ -13,6 +13,7 @@ __all__ = [
     "JobStatus",
     "JobUpdate",
     "JobWithResults",
+    "OutboxStatus",
     "OutputFile",
 ]
 
@@ -30,7 +31,10 @@ class OutputFile(BaseModel):
     url: str
 
 
-JobStatus = Literal["created", "processing", "serializing", "completed", "failed"]
+OutboxStatus = Literal["dispatching", "deleting"]
+JobStatus = Literal[
+    "dispatching", "deleting", "created", "processing", "serializing", "completed", "failed"
+]
 
 
 class Job(BaseModel):
