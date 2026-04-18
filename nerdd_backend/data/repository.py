@@ -12,6 +12,7 @@ from ..models import (
     JobUpdate,
     JobWithResults,
     ModuleInternal,
+    OutboxStatus,
     Result,
     ResultCheckpoint,
     Source,
@@ -154,6 +155,18 @@ class Repository(ABC):
 
     @abstractmethod
     async def delete_job_by_id(self, job_id: str) -> None:
+        pass
+
+    @abstractmethod
+    async def try_acquire_job_lease(
+        self, job_id: str, status: OutboxStatus, token: str, ttl_seconds: int
+    ) -> bool:
+        pass
+
+    @abstractmethod
+    async def release_job_lease(
+        self, job_id: str, token: str, published: Optional[OutboxStatus] = None
+    ) -> None:
         pass
 
     @abstractmethod
