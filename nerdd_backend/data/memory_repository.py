@@ -162,7 +162,7 @@ class MemoryRepository(Repository):
 
     async def get_jobs_by_status(
         self,
-        module_id: str,
+        module_id: Optional[str],
         status: List[JobStatus] | JobStatus,
         deadline: Optional[datetime] = None,
     ) -> AsyncGenerator[JobInternal, None]:
@@ -171,7 +171,7 @@ class MemoryRepository(Repository):
         for job in self.jobs.get_items():
             if (
                 job.status in status
-                and job.job_type == module_id
+                and (module_id is None or job.job_type == module_id)
                 and (deadline is None or job.created_at <= deadline)
             ):
                 yield JobInternal(**job.model_dump())
