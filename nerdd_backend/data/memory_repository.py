@@ -132,7 +132,13 @@ class MemoryRepository(Repository):
     async def get_job_by_id(self, id: str) -> JobInternal:
         try:
             return next(
-                (JobInternal(**job.model_dump()) for job in self.jobs.get_items() if job.id == id)
+                (
+                    JobInternal(**job.model_dump())
+                    for job in self.jobs.get_items()
+                    # jobs with "deleting" officially do not exist anymore
+                    # (and are currently deleted in the background)
+                    if job.id == id and job.status != "deleting"
+                )
             )
         except StopIteration as e:
             raise RecordNotFoundError(Job, id) from e

@@ -458,7 +458,7 @@ class RethinkDbRepository(Repository):
 
     async def get_jobs_by_status(
         self,
-        module_id: str,
+        module_id: Optional[str],
         status: List[JobStatus] | JobStatus,
         deadline: Optional[datetime] = None,
     ) -> AsyncGenerator[JobInternal, None]:
@@ -469,7 +469,7 @@ class RethinkDbRepository(Repository):
             self.r
             .table("jobs")
             .get_all(*status, index="status")
-            .filter(self.r.row["job_type"] == module_id)
+            .filter((self.r.row["job_type"] == module_id) if module_id is not None else True)
             .filter((self.r.row["created_at"] < deadline) if deadline is not None else True)
         )
 

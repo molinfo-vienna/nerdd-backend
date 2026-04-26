@@ -172,7 +172,7 @@ class Repository(ABC):
     @abstractmethod
     def get_jobs_by_status(
         self,
-        module_id: str,
+        module_id: Optional[str],
         status: List[JobStatus] | JobStatus,
         deadline: Optional[datetime] = None,
     ) -> AsyncGenerator[JobInternal, None]:
