@@ -150,8 +150,9 @@ async def create_job(
         status="dispatching",
     )
 
-    # create the job in the database
-    # JobOutboxLifespan will push this job to kafka ("outbox" mechanism)
+    # Create the job in the database. Sending the actual job creation message to the message broker
+    # is expensive. For that reason, we use the "outbox" mechanism: The job is created in the
+    # database (fast) and JobOutboxLifespan will push the message to the broker in the background.
     job_with_results = await repository.create_job(job_new)
 
     # return the response
@@ -162,18 +163,14 @@ async def create_job(
 async def delete_job(request: Request, job_id: str) -> BaseSuccessResponse:
     app = request.app
     repository: Repository = app.state.repository
-    channel: Channel = app.state.channel
 
     try:
-        job = await repository.get_job_by_id(job_id)
+        # Initiate job deletion by setting the status to "deleting". Since sending messages to the
+        # message broker is expensive, we use the "outbox" mechanism: JobOutboxLifespan will push
+        # the message to the broker and delete the record from the database in the background.
+        await repository.update_job(JobUpdate(id=job_id, status="deleting"))
     except RecordNotFoundError as e:
         raise HTTPException(status_code=404, detail="Job not found") from e
-
-    # delete only the job instance to prevent future access
-    await repository.delete_job_by_id(job_id)
-
-    # send tombstone message on jobs topic (DeleteJob action will take care of the rest)
-    await channel.jobs_topic().send(Tombstone(JobMessage, id=job_id, job_type=job.job_type))
 
     return BaseSuccessResponse(message="Job deleted successfully")
 
