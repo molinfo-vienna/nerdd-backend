@@ -191,7 +191,7 @@ async def get_module_queue(request: Request, module_id: str) -> QueueStats:
     job_sizes = []
     estimate = "upper_bound"
     async with aclosing(
-        repository.get_jobs_by_status(module_id, ["created", "processing"])
+        repository.get_jobs_by_status(module_id, ["dispatching", "created", "processing"])
     ) as jobs:
         async for job in jobs:
             job_sizes.append(
