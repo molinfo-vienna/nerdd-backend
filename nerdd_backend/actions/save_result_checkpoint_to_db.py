@@ -28,7 +28,9 @@ class SaveResultCheckpointToDb(ActionWithContext[ResultCheckpointMessage]):
             logger.warning(f"Job {job_id} not found, skipping checkpoint processing")
             return
 
-        if job.status == "created":
+        # only update the status if it is in a state before "processing"
+        # (status should never be "dispatching" here, but we allow it for robustness)
+        if job.status in ("dispatching", "created"):
             # update job status
             job = await self.repository.update_job(JobUpdate(id=job_id, status="processing"))
 
