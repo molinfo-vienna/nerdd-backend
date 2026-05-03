@@ -1,6 +1,6 @@
 import time
 from asyncio import Lock
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator, List, Optional, Tuple
 
 from nerdd_link.utils import ObservableList
@@ -93,12 +93,11 @@ class MemoryRepository(Repository):
 
     async def create_job(self, job: JobInternal) -> JobWithResults:
         async with self.transaction_lock:
-            try:
-                await self.get_job_by_id(job.id)
+            # we can't use get_job_by_id here, because it would filter out "deleting" jobs
+            if any(existing.id == job.id for existing in self.jobs.get_items()):
                 raise RecordAlreadyExistsError(JobInternal, job.id)
-            except RecordNotFoundError:
-                self.jobs.append(job)
-                return JobWithResults(**job.model_dump())
+            self.jobs.append(job)
+            return JobWithResults(**job.model_dump())
 
     async def update_job(self, job_update: JobUpdate) -> JobInternal:
         async with self.transaction_lock:

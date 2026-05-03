@@ -17,6 +17,7 @@ from ..models import (
     JobUpdate,
     JobWithResults,
     ModuleInternal,
+    OutboxStatus,
     Result,
     ResultCheckpoint,
     Source,
