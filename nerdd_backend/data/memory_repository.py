@@ -105,7 +105,7 @@ class MemoryRepository(Repository):
             existing_job = next(
                 (job for job in self.jobs.get_items() if job.id == job_update.id), None
             )
-            if existing_job is None:
+            if existing_job is None or existing_job.status == "deleting":
                 raise RecordNotFoundError(JobInternal, job_update.id)
 
             # create a modified job instance based on the existing one
@@ -127,7 +127,7 @@ class MemoryRepository(Repository):
 
             # update the job in the observable list
             self.jobs.update(existing_job, modified_job)
-            return await self.get_job_by_id(job_update.id)
+            return modified_job.model_copy(deep=True)
 
     async def get_job_by_id(self, id: str) -> JobInternal:
         try:
@@ -157,8 +157,9 @@ class MemoryRepository(Repository):
 
     async def delete_job_by_id(self, id: str) -> None:
         async with self.transaction_lock:
-            job = await self.get_job_by_id(id)
-            self.jobs.remove(job)
+            job = next((job for job in self.jobs.get_items() if job.id == id), None)
+            if job is not None:
+                self.jobs.remove(job)
 
     async def get_jobs_by_status(
         self,
@@ -178,7 +179,7 @@ class MemoryRepository(Repository):
 
     async def get_expired_jobs(self, deadline: datetime) -> AsyncGenerator[JobInternal, None]:
         for job in self.jobs.get_items():
-            if job.created_at < deadline:
+            if job.status != "deleting" and job.created_at < deadline:
                 yield job
 
     #
@@ -354,7 +355,9 @@ class MemoryRepository(Repository):
         return [
             job
             for job in self.jobs.get_items()
-            if job.user_id == user.id and (job.created_at.timestamp() > (time.time() - num_seconds))
+            if job.status != "deleting"
+            and job.user_id == user.id
+            and (job.created_at.timestamp() > (time.time() - num_seconds))
         ]
 
     #

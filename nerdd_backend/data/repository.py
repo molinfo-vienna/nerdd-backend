@@ -93,7 +93,7 @@ class Repository(ABC):
             while True:
                 event_type, (_, new) = await queue.get()
                 if event_type == "job_change":
-                    if new is not None:
+                    if new is not None and new.status != "deleting":
                         new_job = JobWithResults(
                             **new.model_dump(),
                             entries_processed=job.entries_processed,

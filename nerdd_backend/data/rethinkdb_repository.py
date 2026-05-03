@@ -401,12 +401,21 @@ class RethinkDbRepository(Repository):
 
         # update the job in the database
         changes = await self._run(
-            self.r.table("jobs").get(job_update.id).update(update_set, return_changes="always")
+            self.r
+            .table("jobs")
+            .get(job_update.id)
+            .update(
+                self.r.branch(self.r.row["status"] == "deleting", {}, update_set),
+                return_changes="always",
+            )
         )
+
+        if changes["errors"] > 0:
+            raise RuntimeError(changes["first_error"])
 
         updated_job = changes["changes"][0]["new_val"] if len(changes["changes"]) > 0 else None
 
-        if updated_job is None:
+        if updated_job is None or changes["changes"][0]["old_val"]["status"] == "deleting":
             raise RecordNotFoundError(Job, job_update.id)
 
         return JobInternal(**updated_job)
@@ -414,7 +423,7 @@ class RethinkDbRepository(Repository):
     async def get_job_by_id(self, job_id: str) -> JobInternal:
         result = await self._run(self.r.table("jobs").get(job_id))
 
-        if result is None:
+        if result is None or result["status"] == "deleting":
             raise RecordNotFoundError(Job, job_id)
 
         return JobInternal(**result)
@@ -448,7 +457,7 @@ class RethinkDbRepository(Repository):
             )
         )
 
-        if result is None:
+        if result is None or result["status"] == "deleting":
             raise RecordNotFoundError(Job, job_id)
 
         return JobWithResults(**result)
@@ -481,7 +490,9 @@ class RethinkDbRepository(Repository):
 
     async def get_expired_jobs(self, deadline: datetime) -> AsyncGenerator[JobInternal, None]:
         cursor = await self._run(
-            self.r.table("jobs").filter(lambda job: job["created_at"] < deadline)
+            self.r.table("jobs").filter(
+                lambda job: (job["created_at"] < deadline) & (job["status"] != "deleting")
+            )
         )
 
         try:
@@ -727,6 +738,7 @@ class RethinkDbRepository(Repository):
         cursor = await self._run(
             self.r.table("jobs").filter(
                 (self.r.row["user_id"] == user.id)
+                & (self.r.row["status"] != "deleting")
                 & (self.r.row["created_at"] > self.r.now().sub(num_seconds))
             )
         )
