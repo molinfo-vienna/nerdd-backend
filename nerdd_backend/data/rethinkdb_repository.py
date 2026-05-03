@@ -465,6 +465,54 @@ class RethinkDbRepository(Repository):
     async def delete_job_by_id(self, job_id: str) -> None:
         await self._run(self.r.table("jobs").get(job_id).delete())
 
+    async def try_acquire_job_lease(
+        self, job_id: str, status: OutboxStatus, token: str, ttl_seconds: int
+    ) -> bool:
+        now = self.r.now()
+        result = await self._run(
+            self.r
+            .table("jobs")
+            .get(job_id)
+            .update(
+                lambda job: self.r.branch(
+                    (job["status"] == status) & (job["lease_until"].default(now) <= now),
+                    {"lease_token": token, "lease_until": now.add(ttl_seconds)},
+                    {},
+                )
+            )
+        )
+        if result["errors"] > 0:
+            raise RuntimeError(result["first_error"])
+        return result["replaced"] == 1
+
+    async def release_job_lease(
+        self, job_id: str, token: str, published: Optional[OutboxStatus] = None
+    ) -> None:
+        result = await self._run(
+            self.r
+            .table("jobs")
+            .get(job_id)
+            .replace(
+                lambda job: self.r.branch(
+                    job["lease_token"].default(None) != token,
+                    job,
+                    (job["status"] == "deleting") & (published == "deleting"),
+                    None,
+                    job.merge({
+                        "lease_token": None,
+                        "lease_until": None,
+                        "status": self.r.branch(
+                            (job["status"] == "dispatching") & (published == "dispatching"),
+                            "created",
+                            job["status"],
+                        ),
+                    }),
+                )
+            )
+        )
+        if result["errors"] > 0:
+            raise RuntimeError(result["first_error"])
+
     async def get_jobs_by_status(
         self,
         module_id: Optional[str],
