@@ -1,5 +1,4 @@
 import math
-from contextlib import aclosing
 from typing import Annotated, Optional
 from uuid import uuid4
 
@@ -20,6 +19,7 @@ from ..models import (
     QueueStats,
 )
 from ..util import AsyncStorageWrapper
+from .queue import get_queue_stats
 from .users import check_quota, get_user
 
 __all__ = ["jobs_router"]
@@ -235,74 +235,10 @@ async def get_job(request: Request, job_id: str) -> JobPublic:
 async def get_job_queue(request: Request, job_id: str) -> QueueStats:
     app = request.app
     repository: Repository = app.state.repository
-    config: AppConfig = app.state.config
 
     try:
         job = await repository.get_job_by_id(job_id)
     except RecordNotFoundError as e:
         raise HTTPException(status_code=404, detail="Job not found") from e
 
-    module_id = job.job_type
-
-    try:
-        module = await repository.get_module_by_id(module_id)
-    except RecordNotFoundError as e:
-        raise HTTPException(status_code=404, detail="Module not found") from e
-
-    #
-    # Compute estimated waiting time
-    #
-
-    # Fetch all jobs of this module (but use a limit to keep this route responsive)
-    horizon = 100
-    job_sizes = []
-    estimate = "upper_bound"
-    async with aclosing(
-        repository.get_jobs_by_status(
-            module_id, ["dispatching", "created", "processing"], deadline=job.created_at
-        )
-    ) as earlier_jobs:
-        async for earlier_job in earlier_jobs:
-            job_sizes.append(
-                max(earlier_job.num_entries_total - earlier_job.num_estimated_entries_processed, 0)
-                if earlier_job.num_entries_total is not None
-                else 10
-            )
-
-            if len(job_sizes) >= horizon:
-                estimate = "lower_bound"
-                break
-
-    # the waiting time is still an approximation, because it doesn't consider the number of
-    # available workers
-    waiting_time_per_job = [
-        job_size * module.seconds_per_molecule
-        + math.ceil(job_size / module.batch_size) * module.startup_time_seconds
-        for job_size in job_sizes
-    ]
-    waiting_time_seconds = sum(waiting_time_per_job)
-    waiting_time_minutes = math.ceil(waiting_time_seconds / 60)
-
-    #
-    # Get remaining parameters from the module
-    #
-    max_num_molecules = module.max_num_molecules(
-        config.max_job_duration_minutes,
-        config.max_num_molecules_per_job,
-    )
-    checkpoint_size = module.checkpoint_size(
-        config.max_job_duration_minutes,
-        config.max_checkpoint_duration_minutes,
-        config.max_num_molecules_per_job,
-    )
-
-    return QueueStats(
-        module_id=module.id,
-        num_active_jobs=len(job_sizes),
-        waiting_time_minutes=waiting_time_minutes,
-        estimate=estimate,
-        seconds_per_molecule=module.seconds_per_molecule,
-        startup_time_seconds=module.startup_time_seconds,
-        max_num_molecules=max_num_molecules,
-        checkpoint_size=checkpoint_size,
-    )
+    return await get_queue_stats(request, job.job_type, deadline=job.created_at)
