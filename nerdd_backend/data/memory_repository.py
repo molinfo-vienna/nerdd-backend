@@ -212,7 +212,7 @@ class MemoryRepository(Repository):
             if (
                 job.status in status
                 and (module_id is None or job.job_type == module_id)
-                and (deadline is None or job.created_at <= deadline)
+                and (deadline is None or job.created_at < deadline)
             ):
                 yield JobInternal(**job.model_dump())
 
