@@ -129,6 +129,23 @@ class RethinkDbRepository(Repository):
                     # wait for index to be ready
                     await table.index_wait(index).run(connection)
 
+    async def validate_schema(self) -> None:
+        """Check the required tables and indexes once without modifying the database."""
+        async with self._get_connection() as connection:
+            tables = await self.r.table_list().run(connection)
+            missing = _SCHEMA.keys() - set(tables)
+            if len(missing) > 0:
+                raise RuntimeError(f"Missing RethinkDB tables: {', '.join(sorted(missing))}")
+
+            for name, indexes in _SCHEMA.items():
+                table = self.r.table(name)
+                # Resolve every table by name so even unindexed name collisions fail startup.
+                if await table.info()["primary_key"].run(connection) != "id":
+                    raise RuntimeError(f"Unexpected primary key for RethinkDB table {name}")
+                for index in indexes:
+                    status = await table.index_status(index).run(connection)
+                    if not status[0]["ready"]:
+                        raise RuntimeError(f"RethinkDB index {name}.{index} is not ready")
 
     #
     # MODULES

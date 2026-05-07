@@ -44,6 +44,9 @@ class MemoryRepository(Repository):
     async def initialize(self) -> None:
         pass
 
+    async def validate_schema(self) -> None:
+        pass
+
     async def close(self) -> None:
         pass
 
