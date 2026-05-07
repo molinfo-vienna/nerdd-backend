@@ -111,8 +111,6 @@ async def create_app(cfg: AppConfig) -> FastAPI:
 
     await channel.start()
 
-    await repository.initialize()
-
     lifespans: List[AbstractLifespan] = [
         ActionLifespan(UpdateJobSize),
         ActionLifespan(SaveModuleToDb),
