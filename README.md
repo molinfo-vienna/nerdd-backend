@@ -66,6 +66,17 @@ xdg-open http://localhost:8000/docs
 ```
 
 
+## Initialize the database
+
+In a production setting, we need to run an initialization command once before starting the backend
+server. Since it creates the required database tables and indexes, use the same database settings
+as for the server:
+
+```sh
+python -m nerdd_backend.init --config-name production ++db.host=localhost ++db.port=31562
+```
+
+
 ## Config
 
 Custom options can be passed by providing a predefined configuration (see `nerdd_backend/config`)
