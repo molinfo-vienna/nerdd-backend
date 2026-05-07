@@ -102,6 +102,8 @@ async def create_app(cfg: AppConfig) -> FastAPI:
 
     app = FastAPI(lifespan=global_lifespan, root_path=cfg.root_path or "")
     app.state.repository = repository = get_repository(cfg.db)
+    await repository.validate_schema()
+
     app.state.channel = channel = get_channel(cfg.channel)
     app.state.storage = storage = get_storage(cfg)
     app.state.config = cfg
