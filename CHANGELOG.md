@@ -1,6 +1,51 @@
 # CHANGELOG
 
 
+## v0.5.80 (2026-12-03)
+
+### Fixes
+
+* fix: Include deleting jobs in MemoryRepository.create_job ([`4c8daf1`](https://github.com/molinfo-vienna/nerdd-backend/commit/4c8daf1c9516f8916c32a99e1527794aa3181936))
+
+* fix: Implement lease methods in MemoryRepository ([`57f00c8`](https://github.com/molinfo-vienna/nerdd-backend/commit/57f00c85afd9788d894ff4d0146ba28709acbe97))
+
+* fix: Implement lease methods in RethinkDbRepository ([`44d9ae8`](https://github.com/molinfo-vienna/nerdd-backend/commit/44d9ae88d4e44244bd247081a0acf5b8a2434b19))
+
+* fix: Run JobOutboxLifespan in main ([`4296032`](https://github.com/molinfo-vienna/nerdd-backend/commit/4296032e89b4d80805948dfb3292dda4d85f89a2))
+
+* fix: Exclude / ignore deleting jobs in repository methods ([`1124c0d`](https://github.com/molinfo-vienna/nerdd-backend/commit/1124c0d1683ca38c9eab0c844d976309e314f81f))
+
+* fix: Push expired jobs to outbox in DeleteExpiredResources ([`3f637cb`](https://github.com/molinfo-vienna/nerdd-backend/commit/3f637cb200cb146d39cf5d828c2617d2a8760fe6))
+
+* fix: Consider dispatching jobs in SaveResultCheckpointToDb ([`2590d62`](https://github.com/molinfo-vienna/nerdd-backend/commit/2590d6217deaf15f8739342b867410fc6b501355))
+
+* fix: Consider dispatching jobs when starting serialization ([`cefa298`](https://github.com/molinfo-vienna/nerdd-backend/commit/cefa298a36c08fba7dfa211399f4b37b980d0ce3))
+
+* fix: Consider dispatching jobs when compiling module queue ([`62c76a3`](https://github.com/molinfo-vienna/nerdd-backend/commit/62c76a3eb4b55a7287b753c5e41329c6ab2aa31b))
+
+* fix: Make module_id optional in Repository.get_jobs_by_status ([`7aef3c9`](https://github.com/molinfo-vienna/nerdd-backend/commit/7aef3c9598f7acdfa9c7eb60fe599133a993ab94))
+
+* fix: Add JobOutboxLifespan implementing the outbox mechanism ([`bcb64be`](https://github.com/molinfo-vienna/nerdd-backend/commit/bcb64be2511d9c8648a951fb108a629fadc40bf4))
+
+* fix: Include dispatching jobs when compiling job queue ([`9cc888d`](https://github.com/molinfo-vienna/nerdd-backend/commit/9cc888d0a2904158e58fa240c1a7a05357039e33))
+
+* fix: Defer deleting jobs in delete_job route ([`4c432e4`](https://github.com/molinfo-vienna/nerdd-backend/commit/4c432e4b4b284551096963baa0e4e0d28e92d31b))
+
+* fix: Defer pushing new jobs to kafka in create_job route ([`492ea32`](https://github.com/molinfo-vienna/nerdd-backend/commit/492ea32e251ec235e2eaf02307934535a6a494b0))
+
+* fix: Add methods for locking a job to Repository ([`228c299`](https://github.com/molinfo-vienna/nerdd-backend/commit/228c29956e5c3fbf03e469e1887459a24b46caa1))
+
+* fix: Add additional outbox fields to JobInternal model ([`c3c128f`](https://github.com/molinfo-vienna/nerdd-backend/commit/c3c128ffb1d14eb5e70625568616ae870b01536d))
+
+* fix: Add new status literals for outbox mechanism ([`58a8c1d`](https://github.com/molinfo-vienna/nerdd-backend/commit/58a8c1d1896d75824f0bfe7f91cde2448ab9bb17))
+
+### Unknown
+
+* Merge pull request #135 from shirte/main
+
+Implement outbox pattern for job creation (and deletion) ([`40ab6ca`](https://github.com/molinfo-vienna/nerdd-backend/commit/40ab6ca271550eab9ef2108629b49da818269c1d))
+
+
 ## v0.5.79 (2026-11-07)
 
 ### Fixes
