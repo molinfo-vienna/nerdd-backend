@@ -49,8 +49,9 @@ class StartSerialization(ActionWithContext[LogMessage]):
                 )
 
             # update status to "serializing" (at the end of the method to avoid problems)
+            # we allow "dispatching" and "created" as the old status for robustness
             current_job = await self.repository.get_job_by_id(job_id)
-            if current_job.status in ("created", "processing"):
+            if current_job.status in ("dispatching", "created", "processing"):
                 await self.repository.update_job(
                     JobUpdate(
                         id=job_id,

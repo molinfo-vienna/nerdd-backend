@@ -17,6 +17,7 @@ from ..models import (
     JobUpdate,
     JobWithResults,
     ModuleInternal,
+    OutboxStatus,
     Result,
     ResultCheckpoint,
     Source,
@@ -401,12 +402,21 @@ class RethinkDbRepository(Repository):
 
         # update the job in the database
         changes = await self._run(
-            self.r.table("jobs").get(job_update.id).update(update_set, return_changes="always")
+            self.r
+            .table("jobs")
+            .get(job_update.id)
+            .update(
+                self.r.branch(self.r.row["status"] == "deleting", {}, update_set),
+                return_changes="always",
+            )
         )
+
+        if changes["errors"] > 0:
+            raise RuntimeError(changes["first_error"])
 
         updated_job = changes["changes"][0]["new_val"] if len(changes["changes"]) > 0 else None
 
-        if updated_job is None:
+        if updated_job is None or changes["changes"][0]["old_val"]["status"] == "deleting":
             raise RecordNotFoundError(Job, job_update.id)
 
         return JobInternal(**updated_job)
@@ -414,7 +424,7 @@ class RethinkDbRepository(Repository):
     async def get_job_by_id(self, job_id: str) -> JobInternal:
         result = await self._run(self.r.table("jobs").get(job_id))
 
-        if result is None:
+        if result is None or result["status"] == "deleting":
             raise RecordNotFoundError(Job, job_id)
 
         return JobInternal(**result)
@@ -448,7 +458,7 @@ class RethinkDbRepository(Repository):
             )
         )
 
-        if result is None:
+        if result is None or result["status"] == "deleting":
             raise RecordNotFoundError(Job, job_id)
 
         return JobWithResults(**result)
@@ -456,9 +466,57 @@ class RethinkDbRepository(Repository):
     async def delete_job_by_id(self, job_id: str) -> None:
         await self._run(self.r.table("jobs").get(job_id).delete())
 
+    async def try_acquire_job_lease(
+        self, job_id: str, status: OutboxStatus, token: str, ttl_seconds: int
+    ) -> bool:
+        now = self.r.now()
+        result = await self._run(
+            self.r
+            .table("jobs")
+            .get(job_id)
+            .update(
+                lambda job: self.r.branch(
+                    (job["status"] == status) & (job["lease_until"].default(now) <= now),
+                    {"lease_token": token, "lease_until": now.add(ttl_seconds)},
+                    {},
+                )
+            )
+        )
+        if result["errors"] > 0:
+            raise RuntimeError(result["first_error"])
+        return result["replaced"] == 1
+
+    async def release_job_lease(
+        self, job_id: str, token: str, published: Optional[OutboxStatus] = None
+    ) -> None:
+        result = await self._run(
+            self.r
+            .table("jobs")
+            .get(job_id)
+            .replace(
+                lambda job: self.r.branch(
+                    job["lease_token"].default(None) != token,
+                    job,
+                    (job["status"] == "deleting") & (published == "deleting"),
+                    None,
+                    job.merge({
+                        "lease_token": None,
+                        "lease_until": None,
+                        "status": self.r.branch(
+                            (job["status"] == "dispatching") & (published == "dispatching"),
+                            "created",
+                            job["status"],
+                        ),
+                    }),
+                )
+            )
+        )
+        if result["errors"] > 0:
+            raise RuntimeError(result["first_error"])
+
     async def get_jobs_by_status(
         self,
-        module_id: str,
+        module_id: Optional[str],
         status: List[JobStatus] | JobStatus,
         deadline: Optional[datetime] = None,
     ) -> AsyncGenerator[JobInternal, None]:
@@ -469,7 +527,7 @@ class RethinkDbRepository(Repository):
             self.r
             .table("jobs")
             .get_all(*status, index="status")
-            .filter(self.r.row["job_type"] == module_id)
+            .filter((self.r.row["job_type"] == module_id) if module_id is not None else True)
             .filter((self.r.row["created_at"] < deadline) if deadline is not None else True)
         )
 
@@ -481,7 +539,9 @@ class RethinkDbRepository(Repository):
 
     async def get_expired_jobs(self, deadline: datetime) -> AsyncGenerator[JobInternal, None]:
         cursor = await self._run(
-            self.r.table("jobs").filter(lambda job: job["created_at"] < deadline)
+            self.r.table("jobs").filter(
+                lambda job: (job["created_at"] < deadline) & (job["status"] != "deleting")
+            )
         )
 
         try:
@@ -727,6 +787,7 @@ class RethinkDbRepository(Repository):
         cursor = await self._run(
             self.r.table("jobs").filter(
                 (self.r.row["user_id"] == user.id)
+                & (self.r.row["status"] != "deleting")
                 & (self.r.row["created_at"] > self.r.now().sub(num_seconds))
             )
         )

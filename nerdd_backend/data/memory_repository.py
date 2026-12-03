@@ -1,6 +1,6 @@
 import time
 from asyncio import Lock
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator, List, Optional, Tuple
 
 from nerdd_link.utils import ObservableList
@@ -14,6 +14,7 @@ from ..models import (
     JobUpdate,
     JobWithResults,
     ModuleInternal,
+    OutboxStatus,
     Result,
     ResultCheckpoint,
     Source,
@@ -92,12 +93,11 @@ class MemoryRepository(Repository):
 
     async def create_job(self, job: JobInternal) -> JobWithResults:
         async with self.transaction_lock:
-            try:
-                await self.get_job_by_id(job.id)
+            # we can't use get_job_by_id here, because it would filter out "deleting" jobs
+            if any(existing.id == job.id for existing in self.jobs.get_items()):
                 raise RecordAlreadyExistsError(JobInternal, job.id)
-            except RecordNotFoundError:
-                self.jobs.append(job)
-                return JobWithResults(**job.model_dump())
+            self.jobs.append(job)
+            return JobWithResults(**job.model_dump())
 
     async def update_job(self, job_update: JobUpdate) -> JobInternal:
         async with self.transaction_lock:
@@ -105,7 +105,7 @@ class MemoryRepository(Repository):
             existing_job = next(
                 (job for job in self.jobs.get_items() if job.id == job_update.id), None
             )
-            if existing_job is None:
+            if existing_job is None or existing_job.status == "deleting":
                 raise RecordNotFoundError(JobInternal, job_update.id)
 
             # create a modified job instance based on the existing one
@@ -127,12 +127,18 @@ class MemoryRepository(Repository):
 
             # update the job in the observable list
             self.jobs.update(existing_job, modified_job)
-            return await self.get_job_by_id(job_update.id)
+            return modified_job.model_copy(deep=True)
 
     async def get_job_by_id(self, id: str) -> JobInternal:
         try:
             return next(
-                (JobInternal(**job.model_dump()) for job in self.jobs.get_items() if job.id == id)
+                (
+                    JobInternal(**job.model_dump())
+                    for job in self.jobs.get_items()
+                    # jobs with "deleting" officially do not exist anymore
+                    # (and are currently deleted in the background)
+                    if job.id == id and job.status != "deleting"
+                )
             )
         except StopIteration as e:
             raise RecordNotFoundError(Job, id) from e
@@ -151,12 +157,52 @@ class MemoryRepository(Repository):
 
     async def delete_job_by_id(self, id: str) -> None:
         async with self.transaction_lock:
-            job = await self.get_job_by_id(id)
-            self.jobs.remove(job)
+            job = next((job for job in self.jobs.get_items() if job.id == id), None)
+            if job is not None:
+                self.jobs.remove(job)
+
+    async def try_acquire_job_lease(
+        self, job_id: str, status: OutboxStatus, token: str, ttl_seconds: int
+    ) -> bool:
+        async with self.transaction_lock:
+            job = next((item for item in self.jobs.get_items() if item.id == job_id), None)
+            now = datetime.now(timezone.utc)
+            if job is None or job.status != status:
+                return False
+            if job.lease_until is not None and job.lease_until > now:
+                return False
+            self.jobs.update(
+                job,
+                job.model_copy(
+                    update={
+                        "lease_token": token,
+                        "lease_until": now + timedelta(seconds=ttl_seconds),
+                    }
+                ),
+            )
+            return True
+
+    async def release_job_lease(
+        self, job_id: str, token: str, published: Optional[OutboxStatus] = None
+    ) -> None:
+        async with self.transaction_lock:
+            job = next((item for item in self.jobs.get_items() if item.id == job_id), None)
+            if job is None or job.lease_token != token:
+                return
+            if published == "deleting" and job.status == "deleting":
+                self.jobs.remove(job)
+                return
+            status = (
+                "created" if published == "dispatching" and job.status == published else job.status
+            )
+            self.jobs.update(
+                job,
+                job.model_copy(update={"status": status, "lease_until": None, "lease_token": None}),
+            )
 
     async def get_jobs_by_status(
         self,
-        module_id: str,
+        module_id: Optional[str],
         status: List[JobStatus] | JobStatus,
         deadline: Optional[datetime] = None,
     ) -> AsyncGenerator[JobInternal, None]:
@@ -165,14 +211,14 @@ class MemoryRepository(Repository):
         for job in self.jobs.get_items():
             if (
                 job.status in status
-                and job.job_type == module_id
+                and (module_id is None or job.job_type == module_id)
                 and (deadline is None or job.created_at <= deadline)
             ):
                 yield JobInternal(**job.model_dump())
 
     async def get_expired_jobs(self, deadline: datetime) -> AsyncGenerator[JobInternal, None]:
         for job in self.jobs.get_items():
-            if job.created_at < deadline:
+            if job.status != "deleting" and job.created_at < deadline:
                 yield job
 
     #
@@ -348,7 +394,9 @@ class MemoryRepository(Repository):
         return [
             job
             for job in self.jobs.get_items()
-            if job.user_id == user.id and (job.created_at.timestamp() > (time.time() - num_seconds))
+            if job.status != "deleting"
+            and job.user_id == user.id
+            and (job.created_at.timestamp() > (time.time() - num_seconds))
         ]
 
     #

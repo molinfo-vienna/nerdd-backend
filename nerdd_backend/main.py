@@ -42,6 +42,7 @@ from .lifespan import (
     ActionLifespan,
     CreateModuleLifespan,
     InvalidateModuleCacheLifespan,
+    JobOutboxLifespan,
 )
 from .routers import (
     challenges_router,
@@ -179,6 +180,7 @@ async def create_app(cfg: AppConfig) -> FastAPI:
         ActionLifespan(DeleteJob),
         ActionLifespan(DeleteExpiredResources),
         CreateModuleLifespan(),
+        JobOutboxLifespan(),
         InvalidateModuleCacheLifespan(),
     ]
 

@@ -4,8 +4,9 @@ from contextlib import aclosing
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI
-from nerdd_link import JobMessage, LogMessage, Tombstone
+from nerdd_link import LogMessage
 
+from ..models import JobUpdate
 from ..util import AsyncStorageWrapper
 from .action_with_context import ActionWithContext
 
@@ -34,10 +35,8 @@ class DeleteExpiredResources(ActionWithContext[LogMessage]):
                     try:
                         logger.info(f"Deleting expired job {expired_job.id}")
 
-                        # send tombstone message on jobs topic (DeleteJob action will take care of
-                        # the rest)
-                        await self.channel.jobs_topic().send(
-                            Tombstone(JobMessage, id=expired_job.id, job_type=expired_job.job_type)
+                        await self.repository.update_job(
+                            JobUpdate(id=expired_job.id, status="deleting")
                         )
                     except Exception as e:
                         logger.error(f"Error deleting expired job {expired_job.id}", exc_info=e)

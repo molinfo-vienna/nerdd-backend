@@ -1,4 +1,3 @@
-import logging
 import math
 from contextlib import aclosing
 from typing import Annotated, Optional
@@ -6,7 +5,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Body, Header, HTTPException, Request, WebSocket
 from fastapi.responses import StreamingResponse
-from nerdd_link import Channel, JobMessage, Storage, Tombstone
+from nerdd_link import Storage
 
 from ..config import AppConfig
 from ..data import RecordNotFoundError, Repository
@@ -15,6 +14,7 @@ from ..models import (
     JobCreate,
     JobInternal,
     JobPublic,
+    JobUpdate,
     JobWithResults,
     OutputFile,
     QueueStats,
@@ -23,8 +23,6 @@ from ..util import AsyncStorageWrapper
 from .users import check_quota, get_user
 
 __all__ = ["jobs_router"]
-
-logger = logging.getLogger(__name__)
 
 jobs_router = APIRouter(prefix="/jobs")
 
@@ -80,7 +78,6 @@ async def create_job(
 ) -> JobPublic:
     app = request.app
     repository: Repository = app.state.repository
-    channel: Channel = app.state.channel
     config: AppConfig = app.state.config
 
     # create a job id
@@ -150,40 +147,13 @@ async def create_job(
             config.max_checkpoint_duration_minutes,
             config.max_num_molecules_per_job,
         ),
-        status="created",
+        status="dispatching",
     )
 
-    # We have to create the job in the database now, because the user will fetch the created job
-    # in the next request. There is no time for sending it to Kafka and consuming the job record.
+    # Create the job in the database. Sending the actual job creation message to the message broker
+    # is expensive. For that reason, we use the "outbox" mechanism: The job is created in the
+    # database (fast) and JobOutboxLifespan will push the message to the broker in the background.
     job_with_results = await repository.create_job(job_new)
-
-    try:
-        # send job to kafka
-        await channel.jobs_topic().send(
-            JobMessage(
-                id=str(job_id),
-                # user_id=user.id,
-                job_type=job_new.job_type,
-                source_id=job_new.source_id,
-                params=job_new.params,
-                max_num_molecules=job_new.max_num_molecules,
-                checkpoint_size=job_new.checkpoint_size,
-            )
-        )
-    except Exception as e:
-        # if sending the job to Kafka fails, we delete the job from the database
-        try:
-            await repository.delete_job_by_id(str(job_id))
-        except RecordNotFoundError:
-            pass  # ignore if something goes wrong
-        except Exception as inner:
-            logger.exception(
-                f"Failed to delete job {job_id} from database after failure in Kafka send", inner
-            )
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to send job to processing queue. Please try again later.",
-        ) from e
 
     # return the response
     return augment_job(request, job_with_results)
@@ -193,18 +163,14 @@ async def create_job(
 async def delete_job(request: Request, job_id: str) -> BaseSuccessResponse:
     app = request.app
     repository: Repository = app.state.repository
-    channel: Channel = app.state.channel
 
     try:
-        job = await repository.get_job_by_id(job_id)
+        # Initiate job deletion by setting the status to "deleting". Since sending messages to the
+        # message broker is expensive, we use the "outbox" mechanism: JobOutboxLifespan will push
+        # the message to the broker and delete the record from the database in the background.
+        await repository.update_job(JobUpdate(id=job_id, status="deleting"))
     except RecordNotFoundError as e:
         raise HTTPException(status_code=404, detail="Job not found") from e
-
-    # delete only the job instance to prevent future access
-    await repository.delete_job_by_id(job_id)
-
-    # send tombstone message on jobs topic (DeleteJob action will take care of the rest)
-    await channel.jobs_topic().send(Tombstone(JobMessage, id=job_id, job_type=job.job_type))
 
     return BaseSuccessResponse(message="Job deleted successfully")
 
@@ -292,7 +258,9 @@ async def get_job_queue(request: Request, job_id: str) -> QueueStats:
     job_sizes = []
     estimate = "upper_bound"
     async with aclosing(
-        repository.get_jobs_by_status(module_id, ["created", "processing"], deadline=job.created_at)
+        repository.get_jobs_by_status(
+            module_id, ["dispatching", "created", "processing"], deadline=job.created_at
+        )
     ) as earlier_jobs:
         async for earlier_job in earlier_jobs:
             job_sizes.append(

@@ -12,6 +12,7 @@ from ..models import (
     JobUpdate,
     JobWithResults,
     ModuleInternal,
+    OutboxStatus,
     Result,
     ResultCheckpoint,
     Source,
@@ -92,7 +93,7 @@ class Repository(ABC):
             while True:
                 event_type, (_, new) = await queue.get()
                 if event_type == "job_change":
-                    if new is not None:
+                    if new is not None and new.status != "deleting":
                         new_job = JobWithResults(
                             **new.model_dump(),
                             entries_processed=job.entries_processed,
@@ -157,9 +158,21 @@ class Repository(ABC):
         pass
 
     @abstractmethod
+    async def try_acquire_job_lease(
+        self, job_id: str, status: OutboxStatus, token: str, ttl_seconds: int
+    ) -> bool:
+        pass
+
+    @abstractmethod
+    async def release_job_lease(
+        self, job_id: str, token: str, published: Optional[OutboxStatus] = None
+    ) -> None:
+        pass
+
+    @abstractmethod
     def get_jobs_by_status(
         self,
-        module_id: str,
+        module_id: Optional[str],
         status: List[JobStatus] | JobStatus,
         deadline: Optional[datetime] = None,
     ) -> AsyncGenerator[JobInternal, None]:

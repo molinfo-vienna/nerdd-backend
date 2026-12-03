@@ -13,6 +13,7 @@ __all__ = [
     "JobStatus",
     "JobUpdate",
     "JobWithResults",
+    "OutboxStatus",
     "OutputFile",
 ]
 
@@ -30,7 +31,10 @@ class OutputFile(BaseModel):
     url: str
 
 
-JobStatus = Literal["created", "processing", "serializing", "completed", "failed"]
+OutboxStatus = Literal["dispatching", "deleting"]
+JobStatus = Literal[
+    "dispatching", "deleting", "created", "processing", "serializing", "completed", "failed"
+]
 
 
 class Job(BaseModel):
@@ -52,6 +56,9 @@ class JobInternal(Job):
     num_checkpoints_total: Optional[int] = None
     output_formats: List[str] = []
     checkpoints_processed: List[int] = []
+    # for atommic job access (locking):
+    lease_token: Optional[str] = None
+    lease_until: Optional[datetime] = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
