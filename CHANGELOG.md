@@ -1,6 +1,25 @@
 # CHANGELOG
 
 
+## v0.5.81 (2026-12-17)
+
+### Fixes
+
+* fix: Move shared code for queue routes to separate file ([`1d92c95`](https://github.com/molinfo-vienna/nerdd-backend/commit/1d92c956d805c9bc7cadc6e0527cccd2861ef18e))
+
+* fix: Expose field num_active_checkpoints in queue routes ([`cef8573`](https://github.com/molinfo-vienna/nerdd-backend/commit/cef8573fe11634ac4b18bc4695a7185972323530))
+
+* fix: Add field num_active_checkpoints to QueueStats ([`ce50f6e`](https://github.com/molinfo-vienna/nerdd-backend/commit/ce50f6e61e7649fc76530c5314db4d6a7d814ec1))
+
+* fix: Adapt queue deadline criterion in MemoryRepository ([`9fa66ba`](https://github.com/molinfo-vienna/nerdd-backend/commit/9fa66ba8e15129329c04d87e2b6110fde26b453f))
+
+### Unknown
+
+* Merge pull request #136 from shirte/main
+
+Include num_active_checkpoints in queue stat routes ([`98b9966`](https://github.com/molinfo-vienna/nerdd-backend/commit/98b99665c64c04b496f72ff5fc600dc7aea3fb0b))
+
+
 ## v0.5.80 (2026-12-03)
 
 ### Fixes
