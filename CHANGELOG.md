@@ -1,6 +1,33 @@
 # CHANGELOG
 
 
+## v0.5.82 (2026-12-18)
+
+### Documentation
+
+* docs: Add a readme section about the initialization command ([`9b3d6cb`](https://github.com/molinfo-vienna/nerdd-backend/commit/9b3d6cb0c6be97d4422f025454f2bcb4b400c73b))
+
+### Fixes
+
+* fix: Initialize the repository in a separate entrypoint ([`b6c807c`](https://github.com/molinfo-vienna/nerdd-backend/commit/b6c807c6d76562e553ef18105e26be8b1b62283c))
+
+* fix: Validate repository schema when starting the server ([`43eaf6a`](https://github.com/molinfo-vienna/nerdd-backend/commit/43eaf6a759f2a095a3db2695e20cb457a4f29b0f))
+
+* fix: Move factory functions from main to separate module ([`a7f7cde`](https://github.com/molinfo-vienna/nerdd-backend/commit/a7f7cde3deb7afbfc39a90cfb1a01e3ff3d99e68))
+
+* fix: Introduce repository method for validating currently existing schema ([`3cd87a3`](https://github.com/molinfo-vienna/nerdd-backend/commit/3cd87a37732e829c7e9dfdaf09c5d33fc8422525))
+
+* fix: Move initialization in MemoryRepository to constructor ([`8653a3d`](https://github.com/molinfo-vienna/nerdd-backend/commit/8653a3dee95b4a4439e19487e3aee3961a08b667))
+
+* fix: Simplify database initialization in RethinkDbRepository ([`46c38fa`](https://github.com/molinfo-vienna/nerdd-backend/commit/46c38fab817e45c65929902acea6fd4a76e2dc8c))
+
+### Unknown
+
+* Merge pull request #137 from shirte/main
+
+Add a separate initialization command ([`2534931`](https://github.com/molinfo-vienna/nerdd-backend/commit/253493154a7324dcbfdf2aa2f302a957e51543d8))
+
+
 ## v0.5.81 (2026-12-17)
 
 ### Fixes
