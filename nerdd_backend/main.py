@@ -12,14 +12,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from hydra.core.config_store import ConfigStore
-from nerdd_link import (
-    ChainedStorage,
-    Channel,
-    FileSystemStorage,
-    ModuleMessage,
-    S3Storage,
-    Storage,
-)
+from nerdd_link import ModuleMessage
 from nerdd_link.utils import async_to_sync
 from omegaconf import DictConfig, OmegaConf, open_dict
 
@@ -35,8 +28,8 @@ from .actions import (
     UpdateJobSize,
 )
 from .cache import cache_store
-from .config import AppConfig, ChannelConfig, DbConfig
-from .data import MemoryRepository, Repository, RethinkDbRepository
+from .config import AppConfig
+from .factory import get_channel, get_repository, get_storage
 from .lifespan import (
     AbstractLifespan,
     ActionLifespan,
@@ -62,57 +55,6 @@ logger = logging.getLogger(__name__)
 
 cs = ConfigStore.instance()
 cs.store(name="config", node=AppConfig)
-
-
-def get_channel(config: ChannelConfig) -> Channel:
-    return Channel.create_channel(
-        config.name,
-        broker_url=config.broker_url,
-        broker_username=config.broker_username,
-        broker_password=config.broker_password,
-    )
-
-
-def get_storage(config: AppConfig) -> Storage:
-    if (
-        config.s3_url is not None
-        and config.s3_bucket is not None
-        and config.s3_access_key_id is not None
-        and config.s3_secret_access_key is not None
-    ):
-        s3_storage = S3Storage(
-            url=config.s3_url,
-            bucket_name=config.s3_bucket,
-            access_key_id=config.s3_access_key_id,
-            secret_access_key=config.s3_secret_access_key,
-        )
-        if config.media_root is not None:
-            # During a transition period, we still write to S3. However, we have the option to
-            # *read* from file system as fallback if files are not found on S3.
-            storage: Storage = ChainedStorage(
-                s3_storage,
-                FileSystemStorage(config.media_root),
-            )
-        else:
-            storage = s3_storage
-    elif config.media_root is not None:
-        storage = FileSystemStorage(config.media_root)
-    else:
-        raise ValueError("Either media_root or S3 parameters must be provided in the configuration")
-
-    logger.info("Using storage backend: %s", type(storage).__name__)
-    return storage
-
-
-def get_repository(config: DbConfig) -> Repository:
-    if config.name == "rethinkdb":
-        if config.host is None or config.port is None or config.database_name is None:
-            raise ValueError("RethinkDB configuration requires host, port, and database_name")
-        return RethinkDbRepository(config.host, config.port, config.database_name)
-    elif config.name == "memory":
-        return MemoryRepository()
-    else:
-        raise ValueError(f"Unsupported database: {config.name}")
 
 
 async def create_app(cfg: AppConfig) -> FastAPI:
@@ -160,14 +102,14 @@ async def create_app(cfg: AppConfig) -> FastAPI:
 
     app = FastAPI(lifespan=global_lifespan, root_path=cfg.root_path or "")
     app.state.repository = repository = get_repository(cfg.db)
+    await repository.validate_schema()
+
     app.state.channel = channel = get_channel(cfg.channel)
     app.state.storage = storage = get_storage(cfg)
     app.state.config = cfg
     app.state.cache_store = cache_store
 
     await channel.start()
-
-    await repository.initialize()
 
     lifespans: List[AbstractLifespan] = [
         ActionLifespan(UpdateJobSize),

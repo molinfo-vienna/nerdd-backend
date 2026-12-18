@@ -32,6 +32,10 @@ class Repository(ABC):
         pass
 
     @abstractmethod
+    async def validate_schema(self) -> None:
+        pass
+
+    @abstractmethod
     async def close(self) -> None:
         pass
 

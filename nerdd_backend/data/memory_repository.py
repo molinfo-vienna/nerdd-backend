@@ -29,12 +29,6 @@ __all__ = ["MemoryRepository"]
 
 class MemoryRepository(Repository):
     def __init__(self) -> None:
-        pass
-
-    #
-    # INITIALIZATION
-    #
-    async def initialize(self) -> None:
         self.transaction_lock = Lock()
         self.jobs = ObservableList[JobInternal]()
         self.modules = ObservableList[ModuleInternal]()
@@ -43,6 +37,15 @@ class MemoryRepository(Repository):
         self.checkpoints = ObservableList[ResultCheckpoint]()
         self.users = ObservableList[User]()
         self.challenges = ObservableList[Challenge]()
+
+    #
+    # INITIALIZATION
+    #
+    async def initialize(self) -> None:
+        pass
+
+    async def validate_schema(self) -> None:
+        pass
 
     async def close(self) -> None:
         pass

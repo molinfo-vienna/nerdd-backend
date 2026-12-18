@@ -1,12 +1,11 @@
 import asyncio
 import copy
-import logging
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any, AsyncGenerator, List, Optional, Tuple
 
 from rethinkdb import RethinkDB
-from rethinkdb.errors import ReqlDriverError, ReqlOpFailedError
+from rethinkdb.errors import ReqlDriverError
 
 from ..models import (
     AnonymousUser,
@@ -30,7 +29,16 @@ from .repository import Repository
 
 __all__ = ["RethinkDbRepository"]
 
-logger = logging.getLogger(__name__)
+# required tables and their secondary indexes (primary key is always "id")
+_SCHEMA = {
+    "modules": (),
+    "sources": ("created_at",),
+    "jobs": ("status",),
+    "results": ("job_id",),
+    "checkpoints": ("job_id",),
+    "users": ("ip_address",),
+    "challenges": (),
+}
 
 
 class RethinkDbRepository(Repository):
@@ -98,107 +106,46 @@ class RethinkDbRepository(Repository):
     # INITIALIZATION
     #
     async def initialize(self) -> None:
+        """Create missing schema objects and finish any interrupted index builds."""
         async with self._get_connection(use_database=False) as connection:
-            dbs = await self.r.db_list().run(connection)
-
-            if self.database_name in dbs:
-                logger.info(f"Using existing RethinkDB database '{self.database_name}'")
-            else:
+            if self.database_name not in await self.r.db_list().run(connection):
                 # create database
-                try:
-                    await self.r.db_create(self.database_name).run(connection)
-                except ReqlOpFailedError as e:
-                    if not str(e).startswith("Database `nerdd` already exists"):
-                        logger.exception("Failed to create database", exc_info=e)
+                await self.r.db_create(self.database_name).run(connection)
 
             # use the same database for all table and index queries below
             connection.use(self.database_name)
 
-            # create tables
-            try:
-                await self.r.table_create("modules", primary_key="id").run(connection)
-            except ReqlOpFailedError:
-                pass
+            tables = await self.r.table_list().run(connection)
+            for name, indexes in _SCHEMA.items():
+                if name not in tables:
+                    await self.r.table_create(name, primary_key="id").run(connection)
 
-            try:
-                await self.r.table_create("sources", primary_key="id").run(connection)
-            except ReqlOpFailedError:
-                pass
+                table = self.r.table(name)
+                existing = await table.index_list().run(connection)
+                for index in indexes:
+                    if index not in existing:
+                        await table.index_create(index).run(connection)
 
-            try:
-                await self.r.table_create("jobs", primary_key="id").run(connection)
-            except ReqlOpFailedError:
-                pass
+                    # wait for index to be ready
+                    await table.index_wait(index).run(connection)
 
-            try:
-                await self.r.table_create("results", primary_key="id").run(connection)
-            except ReqlOpFailedError:
-                pass
+    async def validate_schema(self) -> None:
+        """Check the required tables and indexes once without modifying the database."""
+        async with self._get_connection() as connection:
+            tables = await self.r.table_list().run(connection)
+            missing = _SCHEMA.keys() - set(tables)
+            if len(missing) > 0:
+                raise RuntimeError(f"Missing RethinkDB tables: {', '.join(sorted(missing))}")
 
-            try:
-                await self.r.table_create("checkpoints", primary_key="id").run(connection)
-            except ReqlOpFailedError:
-                pass
-
-            try:
-                await self.r.table_create("users", primary_key="id").run(connection)
-            except ReqlOpFailedError:
-                pass
-
-            try:
-                await self.r.table_create("challenges", primary_key="id").run(connection)
-            except ReqlOpFailedError:
-                pass
-
-            # create an index on status in jobs table
-            try:
-                await self.r.table("jobs").index_create("status").run(connection)
-                # wait for index to be ready
-                await self.r.table("jobs").index_wait("status").run(connection)
-            except ReqlOpFailedError as e:
-                if not str(e).startswith("Index `status` already exists"):
-                    logger.exception("Failed to create index", exc_info=e)
-
-            # create an index on job_id in results table
-            try:
-                await self.r.table("results").index_create("job_id").run(connection)
-
-                # wait for index to be ready
-                await self.r.table("results").index_wait("job_id").run(connection)
-            except ReqlOpFailedError as e:
-                if not str(e).startswith("Index `job_id` already exists"):
-                    logger.exception("Failed to create index", exc_info=e)
-
-            # create an index on job_id in checkpoints table
-            try:
-                await self.r.table("checkpoints").index_create("job_id").run(connection)
-
-                # wait for index to be ready
-                await self.r.table("checkpoints").index_wait("job_id").run(connection)
-            except ReqlOpFailedError as e:
-                if not str(e).startswith("Index `job_id` already exists"):
-                    logger.exception("Failed to create index", exc_info=e)
-
-            # create an index on ip_address in anonymous_users table
-            try:
-                await self.r.table("users").index_create("ip_address").run(connection)
-
-                # wait for index to be ready
-                await self.r.table("users").index_wait("ip_address").run(connection)
-            except ReqlOpFailedError as e:
-                if not str(e).startswith("Index `ip_address` already exists"):
-                    logger.exception("Failed to create index", exc_info=e)
-
-            # create an index on created_at in sources table
-            try:
-                await self.r.table("sources").index_create("created_at").run(connection)
-            except ReqlOpFailedError as e:
-                if not str(e).startswith("Index `created_at` already exists"):
-                    logger.exception("Failed to create index", exc_info=e)
-                    raise
-
-            # wait even when another backend instance created the index
-            await self.r.table("sources").index_wait("created_at").run(connection)
+            for name, indexes in _SCHEMA.items():
+                table = self.r.table(name)
+                # Resolve every table by name so even unindexed name collisions fail startup.
+                if await table.info()["primary_key"].run(connection) != "id":
+                    raise RuntimeError(f"Unexpected primary key for RethinkDB table {name}")
+                for index in indexes:
+                    status = await table.index_status(index).run(connection)
+                    if not status[0]["ready"]:
+                        raise RuntimeError(f"RethinkDB index {name}.{index} is not ready")
 
     #
     # MODULES
@@ -236,12 +183,6 @@ class RethinkDbRepository(Repository):
             raise RecordNotFoundError(ModuleInternal, module_id)
 
         return ModuleInternal(**result)
-
-    async def create_module_table(self) -> None:
-        try:
-            await self._run(self.r.table_create("modules", primary_key="id"))
-        except ReqlOpFailedError:
-            pass
 
     async def create_module(self, module: ModuleInternal) -> ModuleInternal:
         result = await self._run(
@@ -356,12 +297,6 @@ class RethinkDbRepository(Repository):
                         break
             finally:
                 await cursor.close()
-
-    async def create_jobs_table(self) -> None:
-        try:
-            await self._run(self.r.table_create("jobs", primary_key="id"))
-        except ReqlOpFailedError:
-            pass
 
     async def create_job(self, job: JobInternal) -> JobWithResults:
         result = await self._run(
@@ -553,12 +488,6 @@ class RethinkDbRepository(Repository):
     #
     # SOURCES
     #
-    async def create_sources_table(self) -> None:
-        try:
-            await self._run(self.r.table_create("sources", primary_key="id"))
-        except ReqlOpFailedError:
-            pass
-
     async def create_source(self, source: Source) -> Source:
         result = await self._run(
             self.r.table("sources").insert(
@@ -600,12 +529,6 @@ class RethinkDbRepository(Repository):
     #
     # RESULTS
     #
-    async def create_results_table(self) -> None:
-        try:
-            await self._run(self.r.table_create("results", primary_key="id"))
-        except ReqlOpFailedError:
-            pass
-
     async def get_all_results_by_job_id(self, job_id: str) -> List[Result]:
         cursor = await self._run(self.r.table("results").get_all(job_id, index="job_id"))
         return [Result(**item) async for item in cursor]
@@ -689,12 +612,6 @@ class RethinkDbRepository(Repository):
     #
     # CHECKPOINTS
     #
-    async def create_result_checkpoints_table(self) -> None:
-        try:
-            await self._run(self.r.table_create("checkpoints", primary_key="id"))
-        except ReqlOpFailedError:
-            pass
-
     async def create_result_checkpoint(self, checkpoint: ResultCheckpoint) -> ResultCheckpoint:
         result = await self._run(
             self.r.table("checkpoints").insert(
@@ -740,12 +657,6 @@ class RethinkDbRepository(Repository):
     #
     # USERS
     #
-    async def create_users_table(self) -> None:
-        try:
-            await self._run(self.r.table_create("users", primary_key="id"))
-        except ReqlOpFailedError:
-            pass
-
     async def get_user_by_ip_address(self, ip_address: str) -> AnonymousUser:
         result = await self._run(self.r.table("users").get_all(ip_address, index="ip_address"))
 
@@ -797,12 +708,6 @@ class RethinkDbRepository(Repository):
     #
     # CHALLENGES
     #
-    async def create_challenges_table(self) -> None:
-        try:
-            await self._run(self.r.table_create("challenges", primary_key="id"))
-        except ReqlOpFailedError:
-            pass
-
     async def create_challenge(self, challenge: Challenge) -> Challenge:
         result = await self._run(
             self.r.table("challenges").insert(
