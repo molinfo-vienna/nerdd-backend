@@ -1,6 +1,19 @@
 # CHANGELOG
 
 
+## v0.5.83 (2026-12-20)
+
+### Fixes
+
+* fix: Close rethinkdb queries on websocket disconnects ([`f6fba62`](https://github.com/molinfo-vienna/nerdd-backend/commit/f6fba62b0716d840f65d7f40f72c547504af5f3f))
+
+### Unknown
+
+* Merge pull request #138 from shirte/main
+
+Close rethinkdb queries on websocket disconnects ([`4aa04ec`](https://github.com/molinfo-vienna/nerdd-backend/commit/4aa04ecd7418b8a232e69a6414dbba11ab45628b))
+
+
 ## v0.5.82 (2026-12-18)
 
 ### Documentation
